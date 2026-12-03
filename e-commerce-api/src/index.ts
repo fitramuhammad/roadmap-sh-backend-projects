@@ -2,11 +2,20 @@ import { Hono } from "hono";
 import { auth } from "./routes/auth";
 import { HTTPException } from "hono/http-exception";
 import { prettyJSON } from "hono/pretty-json";
+import { cart } from "./routes/cart";
+import { db } from "./db";
+import { sql } from "drizzle-orm";
 
 const app = new Hono();
 
 app.use(prettyJSON());
 app.route("/auth", auth);
+app.route("/cart", cart);
+app.get("/health", async (c) => {
+  await db.execute(sql`SELECT 1`);
+
+  return c.json("OK");
+});
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {

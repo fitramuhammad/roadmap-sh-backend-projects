@@ -18,6 +18,13 @@ export const signUpSchema = z.object({
   name: z.string().min(3).max(30),
 });
 
+const meSchema = z.object({
+  id: z.number(),
+  email: z.email(),
+  role: z.string(),
+  createdAt: z.date().transform((sec) => new Date(sec).toLocaleDateString()),
+});
+
 export const login = async ({ email, password }: LoginInput) => {
   const [user] = await db
     .select({ id: users.id, password_hash: users.passwordHash })
@@ -49,6 +56,24 @@ export const signUp = async ({ email, password, name }: SignUpInput) => {
   }
 
   return signJwt(created.id);
+};
+
+export const me = async (id: string) => {
+  const [user] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      role: users.role,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .where(eq(users.id, Number(id)));
+
+  if (!user) {
+    throw new HTTPException(401);
+  }
+
+  return meSchema.safeParse(user).data;
 };
 
 export type LoginInput = z.infer<typeof loginSchema>;

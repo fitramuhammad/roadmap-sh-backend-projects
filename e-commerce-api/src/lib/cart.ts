@@ -9,7 +9,12 @@ export const addItemSchema = z.object({
   quantity: z.number().int().positive().default(1),
 });
 
+export const removeItemParamSchema = z.object({
+  productId: z.coerce.number().int().positive(),
+});
+
 export type AddItemInput = z.infer<typeof addItemSchema>;
+export type RemoveItemParam = z.infer<typeof removeItemParamSchema>;
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -94,6 +99,42 @@ export const addItem = async (
       throw new HTTPException(500, { message: "Failed to update cart" });
     }
 
+    await tx
+      .update(carts)
+      .set({ updatedAt: new Date() })
+      .where(eq(carts.id, cartId));
+
     return item;
+  });
+};
+
+export const removeItem = async (
+  userId: number,
+  { productId }: RemoveItemParam,
+) => {
+  await db.transaction(async (tx) => {
+    const [cart] = await tx
+      .select({ id: carts.id })
+      .from(carts)
+      .where(and(eq(carts.userId, userId), eq(carts.status, "active")))
+      .for("update");
+
+    if (!cart) {
+      throw new HTTPException(404, { message: "Cart not found." });
+    }
+
+    const removed = await tx
+      .delete(cartItems)
+      .where(
+        and(eq(cartItems.cartId, cart.id), eq(cartItems.productId, productId)),
+      )
+      .returning({ id: cartItems.id });
+
+    if (removed.length > 0) {
+      await tx
+        .update(carts)
+        .set({ updatedAt: new Date() })
+        .where(eq(carts.id, cart.id));
+    }
   });
 };

@@ -58,6 +58,21 @@ export const signUp = async ({ email, password, name }: SignUpInput) => {
   return signJwt(created.id);
 };
 
+export const assertAdmin = async (id: string) => {
+  const [user] = await db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.id, Number(id)));
+
+  if (!user) {
+    throw new HTTPException(401, { message: "Unauthorized" });
+  }
+
+  if (user.role !== "admin") {
+    throw new HTTPException(403, { message: "Forbidden" });
+  }
+};
+
 export const me = async (id: string) => {
   const [user] = await db
     .select({

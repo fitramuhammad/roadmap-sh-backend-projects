@@ -109,8 +109,8 @@ export const products = pgTable(
     name: text().notNull(),
     description: text(),
     imageUrl: text("image_url"),
-    priceCents: integer("price_cents").notNull(),
-    currency: text().default("usd").notNull(),
+    price: integer().notNull(),
+    currency: text().default("idr").notNull(),
     stock: integer().default(0).notNull(),
     isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -122,7 +122,7 @@ export const products = pgTable(
   },
   (table) => [
     unique("products_slug_unique").on(table.slug),
-    check("products_price_cents_positive", sql`price_cents > 0`),
+    check("products_price_positive", sql`price > 0`),
     check("products_stock_non_negative", sql`stock >= 0`),
   ],
 );
@@ -151,8 +151,8 @@ export const orders = pgTable(
     id: serial().primaryKey().notNull(),
     userId: integer("user_id").notNull(),
     status: orderStatus().default("pending").notNull(),
-    totalCents: integer("total_cents").notNull(),
-    currency: text().default("usd").notNull(),
+    total: integer().notNull(),
+    currency: text().default("idr").notNull(),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -175,7 +175,7 @@ export const orders = pgTable(
       foreignColumns: [users.id],
       name: "orders_user_id_users_id_fk",
     }).onDelete("restrict"),
-    check("orders_total_cents_non_negative", sql`total_cents >= 0`),
+    check("orders_total_non_negative", sql`total >= 0`),
   ],
 );
 
@@ -186,7 +186,7 @@ export const orderItems = pgTable(
     orderId: integer("order_id").notNull(),
     productId: integer("product_id"),
     productName: text("product_name").notNull(),
-    unitPriceCents: integer("unit_price_cents").notNull(),
+    unitPrice: integer().notNull(),
     quantity: integer().notNull(),
   },
   (table) => [
@@ -206,8 +206,8 @@ export const orderItems = pgTable(
     }).onDelete("set null"),
     check("order_items_quantity_positive", sql`quantity > 0`),
     check(
-      "order_items_unit_price_cents_non_negative",
-      sql`unit_price_cents >= 0`,
+      "order_items_unit_price_non_negative",
+      sql`unit_price >= 0`,
     ),
   ],
 );
@@ -220,8 +220,8 @@ export const payments = pgTable(
     provider: text().default("stripe").notNull(),
     providerPaymentId: text("provider_payment_id"),
     status: paymentStatus().default("pending").notNull(),
-    amountCents: integer("amount_cents").notNull(),
-    currency: text().default("usd").notNull(),
+    amount: integer().notNull(),
+    currency: text().default("idr").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -244,6 +244,6 @@ export const payments = pgTable(
       foreignColumns: [orders.id],
       name: "payments_order_id_orders_id_fk",
     }).onDelete("cascade"),
-    check("payments_amount_cents_positive", sql`amount_cents > 0`),
+    check("payments_amount_positive", sql`amount > 0`),
   ],
 );

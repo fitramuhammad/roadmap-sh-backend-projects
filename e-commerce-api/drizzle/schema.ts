@@ -122,7 +122,7 @@ export const orderItems = pgTable("order_items", {
 export const payments = pgTable("payments", {
 	id: serial().primaryKey().notNull(),
 	orderId: integer("order_id").notNull(),
-	provider: text().default('stripe').notNull(),
+	provider: text().default('xendit').notNull(),
 	providerPaymentId: text("provider_payment_id"),
 	status: paymentStatus().default('pending').notNull(),
 	amount: integer().notNull(),

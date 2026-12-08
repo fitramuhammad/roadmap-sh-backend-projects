@@ -8,6 +8,7 @@ import {
   orderIdParamSchema,
   orderQueryParamsSchema,
 } from "../lib/order";
+import { createPayment } from "../lib/payment";
 import { zValidator } from "../lib/validator-wrapper";
 
 export const order = new Hono<{ Variables: JwtVariables }>();
@@ -28,6 +29,18 @@ order.post("/", async (c) => {
 
   return c.json(created, 201);
 });
+
+order.post(
+  "/:orderId/payments",
+  zValidator("param", orderIdParamSchema),
+  async (c) => {
+    const payload = c.get("jwtPayload");
+    const { orderId } = c.req.valid("param");
+    const created = await createPayment(Number(payload.sub), orderId);
+
+    return c.json(created, 201);
+  },
+);
 
 order.get(
   "/",

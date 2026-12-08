@@ -10,7 +10,7 @@ import {
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../db/index";
-import { cartItems, carts, orderItems, orders, products } from "../db/schema";
+import { cartItems, carts, orderItems, orders, payments, products } from "../db/schema";
 
 const orderStatusEnum = z.enum([
   "pending",
@@ -111,12 +111,28 @@ export const getOrderById = async (userId: number, orderId: number) => {
     .where(eq(orderItems.orderId, order.id))
     .orderBy(asc(orderItems.id));
 
+  const paymentRows = await db
+    .select({
+      id: payments.id,
+      provider: payments.provider,
+      providerPaymentId: payments.providerPaymentId,
+      status: payments.status,
+      amount: payments.amount,
+      currency: payments.currency,
+      createdAt: payments.createdAt,
+      updatedAt: payments.updatedAt,
+    })
+    .from(payments)
+    .where(eq(payments.orderId, order.id))
+    .orderBy(desc(payments.createdAt));
+
   return {
     ...order,
     items: rows.map((item) => ({
       ...item,
       lineTotal: item.unitPrice * item.quantity,
     })),
+    payments: paymentRows,
   };
 };
 

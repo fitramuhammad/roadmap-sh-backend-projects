@@ -93,6 +93,10 @@ export const productIdParamSchema = z.object({
   productId: z.coerce.number().int().positive(),
 });
 
+export const productSlugParamSchema = z.object({
+  slug: z.string().trim().min(1).max(120),
+});
+
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type AddProductsInput = z.infer<typeof addProductsSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
@@ -195,6 +199,29 @@ export const getProducts = async (
       totalPages: Math.ceil(total / limit),
     },
   };
+};
+
+export const getProductBySlug = async (slug: string) => {
+  const [product] = await db
+    .select({
+      id: products.id,
+      slug: products.slug,
+      name: products.name,
+      description: products.description,
+      imageUrl: products.imageUrl,
+      price: products.price,
+      currency: products.currency,
+      stock: products.stock,
+      isActive: products.isActive,
+    })
+    .from(products)
+    .where(and(eq(products.slug, slug), eq(products.isActive, true)));
+
+  if (!product) {
+    throw new HTTPException(404, { message: "Product not found" });
+  }
+
+  return product;
 };
 
 export const addProduct = async (input: CreateProductInput) => {

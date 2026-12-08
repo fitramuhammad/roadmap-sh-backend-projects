@@ -5,7 +5,9 @@ import { assertAdmin } from "../lib/auth";
 import {
   addProduct,
   createProductSchema,
+  getProductBySlug,
   getProducts,
+  productSlugParamSchema,
   queryParamsSchema,
 } from "../lib/product";
 import { zValidator } from "../lib/validator-wrapper";
@@ -17,6 +19,16 @@ product.get("/", zValidator("query", queryParamsSchema), async (c) => {
 
   return c.json(result);
 });
+
+product.get(
+  "/:slug",
+  zValidator("param", productSlugParamSchema),
+  async (c) => {
+    const product = await getProductBySlug(c.req.valid("param").slug);
+
+    return c.json(product);
+  },
+);
 
 product.post(
   "/",

@@ -56,7 +56,14 @@ export const getCart = async (userId: number) => {
     .where(and(eq(carts.userId, userId), eq(carts.status, "active")));
 
   if (!cart) {
-    return { id: null, items: [], total: 0, currency: "idr" };
+    return {
+      id: null,
+      items: [],
+      total: 0,
+      currency: "idr",
+      checkoutable: false,
+      unavailableItems: 0,
+    };
   }
 
   const rows = await db
@@ -81,12 +88,17 @@ export const getCart = async (userId: number) => {
   }));
 
   const total = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  const unavailableItems = items.filter(
+    (item) => !item.isActive || item.stock < item.quantity,
+  ).length;
 
   return {
     id: cart.id,
     items,
     total,
     currency: "idr",
+    checkoutable: items.length > 0 && unavailableItems === 0,
+    unavailableItems,
   };
 };
 

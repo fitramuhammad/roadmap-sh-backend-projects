@@ -9,6 +9,7 @@ import {
   lte,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -18,28 +19,42 @@ import { products } from "../db/schema";
 const sortEnum = z.enum(["newest", "price_asc", "price_desc", "name_asc"]);
 const inStockEnum = z.enum(["true", "false"]);
 
+const queryFields = {
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  sort: sortEnum.default("newest"),
+  minPrice: z.coerce.number().int().min(0).optional(),
+  maxPrice: z.coerce.number().int().min(0).optional(),
+  inStock: inStockEnum.optional(),
+};
+
+const checkPriceRange = (value: {
+  minPrice?: number;
+  maxPrice?: number;
+}) =>
+  value.minPrice === undefined ||
+  value.maxPrice === undefined ||
+  value.minPrice <= value.maxPrice;
+
+const priceRangeIssue = {
+  message: "minPrice must be less than or equal to maxPrice",
+  path: ["minPrice"],
+};
+
 export const queryParamsSchema = z
+  .object(queryFields)
+  .refine(checkPriceRange, priceRangeIssue);
+
+export const adminQueryParamsSchema = z
   .object({
-    q: z.string().trim().max(100).optional(),
-    page: z.coerce.number().int().min(1).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-    sort: sortEnum.default("newest"),
-    minPrice: z.coerce.number().int().min(0).optional(),
-    maxPrice: z.coerce.number().int().min(0).optional(),
-    inStock: inStockEnum.optional(),
+    ...queryFields,
+    isActive: z.enum(["true", "false"]).optional(),
   })
-  .refine(
-    (value) =>
-      value.minPrice === undefined ||
-      value.maxPrice === undefined ||
-      value.minPrice <= value.maxPrice,
-    {
-      message: "minPrice must be less than or equal to maxPrice",
-      path: ["minPrice"],
-    },
-  );
+  .refine(checkPriceRange, priceRangeIssue);
 
 export type QueryParams = z.infer<typeof queryParamsSchema>;
+export type AdminQueryParams = z.infer<typeof adminQueryParamsSchema>;
 
 const productFields = {
   slug: z
@@ -60,8 +75,28 @@ const productFields = {
 export const createProductSchema = z.object(productFields);
 export const addProductsSchema = z.array(createProductSchema).min(1).max(100);
 
+export const updateProductSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    imageUrl: z.url().max(2048).nullable().optional(),
+    price: z.int().positive().max(2_147_483_647).optional(),
+    currency: z.enum(["idr"]).optional(),
+    stock: z.int().nonnegative().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "At least one field must be provided",
+  });
+
+export const productIdParamSchema = z.object({
+  productId: z.coerce.number().int().positive(),
+});
+
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type AddProductsInput = z.infer<typeof addProductsSchema>;
+export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export type ProductIdParam = z.infer<typeof productIdParamSchema>;
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
@@ -78,10 +113,22 @@ const getOrderBy = (sort: QueryParams["sort"]) => {
   }
 };
 
-export const getProducts = async (params: QueryParams) => {
-  const { q, page, limit, sort, minPrice, maxPrice, inStock } = params;
+type ProductListParams = QueryParams & { isActive?: "true" | "false" };
 
-  const filters = [eq(products.isActive, true)];
+export const getProducts = async (
+  params: ProductListParams,
+  options: { activeOnly?: boolean } = {},
+) => {
+  const { q, page, limit, sort, minPrice, maxPrice, inStock, isActive } = params;
+  const { activeOnly = true } = options;
+
+  const filters: SQL[] = [];
+
+  if (activeOnly) {
+    filters.push(eq(products.isActive, true));
+  } else if (isActive !== undefined) {
+    filters.push(eq(products.isActive, isActive === "true"));
+  }
 
   if (q) {
     const pattern = `%${escapeLike(q)}%`;
@@ -131,6 +178,7 @@ export const getProducts = async (params: QueryParams) => {
       price: products.price,
       currency: products.currency,
       stock: products.stock,
+      isActive: products.isActive,
     })
     .from(products)
     .where(where)
@@ -179,4 +227,37 @@ export const addProducts = async (inputs: AddProductsInput) => {
 
     return created;
   });
+};
+
+export const getAdminProducts = async (params: AdminQueryParams) => {
+  return getProducts(params, { activeOnly: false });
+};
+
+export const updateProduct = async (
+  productId: number,
+  input: UpdateProductInput,
+) => {
+  const [updated] = await db
+    .update(products)
+    .set({ ...input, updatedAt: new Date() })
+    .where(eq(products.id, productId))
+    .returning();
+
+  if (!updated) {
+    throw new HTTPException(404, { message: "Product not found" });
+  }
+
+  return updated;
+};
+
+export const deactivateProduct = async (productId: number) => {
+  const [updated] = await db
+    .update(products)
+    .set({ isActive: false, updatedAt: new Date() })
+    .where(eq(products.id, productId))
+    .returning({ id: products.id });
+
+  if (!updated) {
+    throw new HTTPException(404, { message: "Product not found" });
+  }
 };

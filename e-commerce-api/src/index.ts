@@ -6,6 +6,7 @@ import { cart } from "./routes/cart";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { product } from "./routes/product";
+import { admin } from "./routes/admin";
 
 const app = new Hono();
 
@@ -13,6 +14,7 @@ app.use(prettyJSON());
 app.route("/auth", auth);
 app.route("/cart", cart);
 app.route("/products", product);
+app.route("/admin", admin);
 app.get("/health", async (c) => {
   await db.execute(sql`SELECT 1`);
 

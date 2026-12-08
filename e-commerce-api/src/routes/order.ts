@@ -1,0 +1,43 @@
+import { Hono } from "hono";
+import { jwt, type JwtVariables } from "hono/jwt";
+import { env } from "../config/env";
+import {
+  getOrderById,
+  getOrders,
+  orderIdParamSchema,
+  orderQueryParamsSchema,
+} from "../lib/order";
+import { zValidator } from "../lib/validator-wrapper";
+
+export const order = new Hono<{ Variables: JwtVariables }>();
+
+order.use(
+  "/*",
+  jwt({
+    secret: env.JWT_SECRET,
+    alg: "HS256",
+  }),
+);
+
+order.get(
+  "/",
+  zValidator("query", orderQueryParamsSchema),
+  async (c) => {
+    const payload = c.get("jwtPayload");
+    const result = await getOrders(Number(payload.sub), c.req.valid("query"));
+
+    return c.json(result);
+  },
+);
+
+order.get(
+  "/:orderId",
+  zValidator("param", orderIdParamSchema),
+  async (c) => {
+    const payload = c.get("jwtPayload");
+    const { orderId } = c.req.valid("param");
+    const result = await getOrderById(Number(payload.sub), orderId);
+
+    return c.json(result);
+  },
+);

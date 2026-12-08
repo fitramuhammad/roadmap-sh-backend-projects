@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { jwt, type JwtVariables } from "hono/jwt";
 import { env } from "../config/env";
 import {
+  createOrder,
   getOrderById,
   getOrders,
   orderIdParamSchema,
@@ -18,6 +19,15 @@ order.use(
     alg: "HS256",
   }),
 );
+
+order.post("/", async (c) => {
+  const payload = c.get("jwtPayload");
+  const created = await createOrder(Number(payload.sub));
+
+  c.header("Location", `/orders/${created.id}`);
+
+  return c.json(created, 201);
+});
 
 order.get(
   "/",

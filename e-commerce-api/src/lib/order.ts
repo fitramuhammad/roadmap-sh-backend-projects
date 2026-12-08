@@ -4,12 +4,13 @@ import {
   count,
   desc,
   eq,
+  sql,
   type SQL,
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../db/index";
-import { orderItems, orders } from "../db/schema";
+import { cartItems, carts, orderItems, orders, products } from "../db/schema";
 
 const orderStatusEnum = z.enum([
   "pending",
@@ -117,4 +118,115 @@ export const getOrderById = async (userId: number, orderId: number) => {
       lineTotal: item.unitPrice * item.quantity,
     })),
   };
+};
+
+export const createOrder = async (userId: number) => {
+  return db.transaction(async (tx) => {
+    const [cart] = await tx
+      .select({ id: carts.id })
+      .from(carts)
+      .where(and(eq(carts.userId, userId), eq(carts.status, "active")))
+      .for("update");
+
+    if (!cart) {
+      throw new HTTPException(404, { message: "Cart not found" });
+    }
+
+    const rows = await tx
+      .select({
+        productId: cartItems.productId,
+        quantity: cartItems.quantity,
+        productName: products.name,
+        unitPrice: products.price,
+        stock: products.stock,
+        isActive: products.isActive,
+      })
+      .from(cartItems)
+      .innerJoin(products, eq(cartItems.productId, products.id))
+      .where(eq(cartItems.cartId, cart.id))
+      .orderBy(asc(cartItems.productId))
+      .for("update");
+
+    if (rows.length === 0) {
+      throw new HTTPException(409, { message: "Cart is empty" });
+    }
+
+    for (const item of rows) {
+      if (!item.isActive) {
+        throw new HTTPException(409, {
+          message: `Product ${item.productName} is no longer available`,
+        });
+      }
+
+      if (item.stock < item.quantity) {
+        throw new HTTPException(409, {
+          message: `Insufficient stock for ${item.productName}`,
+        });
+      }
+    }
+
+    const total = rows.reduce(
+      (sum, item) => sum + item.unitPrice * item.quantity,
+      0,
+    );
+
+    const [created] = await tx
+      .insert(orders)
+      .values({ userId, total, currency: "idr" })
+      .returning({
+        id: orders.id,
+        status: orders.status,
+        total: orders.total,
+        currency: orders.currency,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
+        updatedAt: orders.updatedAt,
+      });
+
+    if (!created) {
+      throw new HTTPException(500, { message: "Failed to create order" });
+    }
+
+    const items = await tx
+      .insert(orderItems)
+      .values(
+        rows.map((item) => ({
+          orderId: created.id,
+          productId: item.productId,
+          productName: item.productName,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+        })),
+      )
+      .returning({
+        id: orderItems.id,
+        productId: orderItems.productId,
+        productName: orderItems.productName,
+        unitPrice: orderItems.unitPrice,
+        quantity: orderItems.quantity,
+      });
+
+    for (const item of rows) {
+      await tx
+        .update(products)
+        .set({
+          stock: sql`${products.stock} - ${item.quantity}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, item.productId));
+    }
+
+    await tx
+      .update(carts)
+      .set({ status: "converted", updatedAt: new Date() })
+      .where(eq(carts.id, cart.id));
+
+    return {
+      ...created,
+      items: items.map((item) => ({
+        ...item,
+        lineTotal: item.unitPrice * item.quantity,
+      })),
+    };
+  });
 };

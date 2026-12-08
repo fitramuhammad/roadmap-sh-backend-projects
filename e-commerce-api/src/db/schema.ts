@@ -186,7 +186,7 @@ export const orderItems = pgTable(
     orderId: integer("order_id").notNull(),
     productId: integer("product_id"),
     productName: text("product_name").notNull(),
-    unitPrice: integer().notNull(),
+    unitPrice: integer("unit_price").notNull(),
     quantity: integer().notNull(),
   },
   (table) => [

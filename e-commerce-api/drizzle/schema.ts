@@ -101,7 +101,7 @@ export const orderItems = pgTable("order_items", {
 	orderId: integer("order_id").notNull(),
 	productId: integer("product_id"),
 	productName: text("product_name").notNull(),
-	unitPrice: integer().notNull(),
+	unitPrice: integer("unit_price").notNull(),
 	quantity: integer().notNull(),
 }, (table) => [
 	index("order_items_order_id_idx").using("btree", table.orderId.asc().nullsLast().op("int4_ops")),

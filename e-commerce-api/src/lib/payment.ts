@@ -1,12 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { env } from "../config/env";
 import { db } from "../db/index";
 import { orders, payments, users } from "../db/schema";
 import { restoreOrderStock } from "./inventory";
-import { createXenditInvoice } from "./xendit";
+import { createXenditInvoice, expireXenditInvoice } from "./xendit";
 
 export const xenditWebhookSchema = z.object({
   id: z.string().min(1),
@@ -43,7 +43,7 @@ export const verifyXenditCallbackToken = (token: string | undefined) => {
 };
 
 export const createPayment = async (userId: number, orderId: number) => {
-  const payment = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [order] = await tx
       .select({
         id: orders.id,
@@ -66,16 +66,16 @@ export const createPayment = async (userId: number, orderId: number) => {
     }
 
     const [existing] = await tx
-      .select({ id: payments.id })
+      .select()
       .from(payments)
       .where(
         and(eq(payments.orderId, orderId), eq(payments.status, "pending")),
-      );
+      )
+      .orderBy(desc(payments.createdAt))
+      .limit(1);
 
     if (existing) {
-      throw new HTTPException(409, {
-        message: "Payment already pending",
-      });
+      return { payment: existing, created: false };
     }
 
     const [created] = await tx
@@ -95,8 +95,16 @@ export const createPayment = async (userId: number, orderId: number) => {
       });
     }
 
-    return created;
+    return { payment: created, created: true };
   });
+
+  if (!result.created && result.payment.invoiceUrl) {
+    return { payment: result.payment, reused: true };
+  }
+
+  if (!result.created && result.payment.providerPaymentId) {
+    await expireXenditInvoice(result.payment.providerPaymentId);
+  }
 
   const [user] = await db
     .select({ email: users.email })
@@ -105,24 +113,33 @@ export const createPayment = async (userId: number, orderId: number) => {
 
   try {
     const invoice = await createXenditInvoice({
-      externalId: `order-${orderId}-payment-${payment.id}`,
-      amount: payment.amount,
+      externalId: `order-${orderId}-payment-${result.payment.id}`,
+      amount: result.payment.amount,
       description: `Order #${orderId}`,
       payerEmail: user?.email,
     });
 
     const [updated] = await db
       .update(payments)
-      .set({ providerPaymentId: invoice.id, updatedAt: new Date() })
-      .where(eq(payments.id, payment.id))
+      .set({
+        providerPaymentId: invoice.id,
+        invoiceUrl: invoice.invoice_url,
+        updatedAt: new Date(),
+      })
+      .where(eq(payments.id, result.payment.id))
       .returning();
 
-    return {
-      ...updated,
-      invoiceUrl: invoice.invoice_url,
-    };
+    if (!updated) {
+      throw new HTTPException(500, {
+        message: "Failed to update payment",
+      });
+    }
+
+    return { payment: updated, reused: !result.created };
   } catch (error) {
-    await db.delete(payments).where(eq(payments.id, payment.id));
+    if (result.created) {
+      await db.delete(payments).where(eq(payments.id, result.payment.id));
+    }
 
     throw error;
   }

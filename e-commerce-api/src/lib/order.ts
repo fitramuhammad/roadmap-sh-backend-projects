@@ -121,6 +121,7 @@ export const getOrderById = async (userId: number, orderId: number) => {
       status: payments.status,
       amount: payments.amount,
       currency: payments.currency,
+      invoiceUrl: payments.invoiceUrl,
       createdAt: payments.createdAt,
       updatedAt: payments.updatedAt,
     })

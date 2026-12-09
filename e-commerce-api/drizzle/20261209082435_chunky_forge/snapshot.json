@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "971666e7-138f-4770-bdc1-a155e4cacf9e",
+  "prevIds": [
+    "5a1a181a-e429-42d8-8d9e-61fe6559a68d"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "payments",
+        "invoice_url"
+      ],
+      "writes": [
+        "s|col|public.payments.invoice_url",
+        "n|col|public.payments.invoice_url",
+        "e|col|public.payments.invoice_url"
+      ],
+      "reads": [
+        "n|tbl|public.payments",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "payments",
+        "name": "invoice_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

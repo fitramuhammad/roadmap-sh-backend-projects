@@ -37,9 +37,13 @@ order.post(
   async (c) => {
     const payload = c.get("jwtPayload");
     const { orderId } = c.req.valid("param");
-    const created = await createPayment(Number(payload.sub), orderId);
+    const { payment, reused } = await createPayment(Number(payload.sub), orderId);
 
-    return c.json(created, 201);
+    if (reused) {
+      c.header("Location", `/orders/${orderId}/payments/${payment.id}`);
+    }
+
+    return c.json(payment, reused ? 200 : 201);
   },
 );
 

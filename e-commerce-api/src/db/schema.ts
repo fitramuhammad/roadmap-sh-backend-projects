@@ -222,6 +222,7 @@ export const payments = pgTable(
     status: paymentStatus().default("pending").notNull(),
     amount: integer().notNull(),
     currency: text().default("idr").notNull(),
+    invoiceUrl: text("invoice_url"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

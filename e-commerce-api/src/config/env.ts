@@ -8,6 +8,7 @@ const envSchema = z.object({
   XENDIT_API_URL: z.url().default("https://api.xendit.co"),
   XENDIT_SUCCESS_REDIRECT_URL: z.url().optional(),
   XENDIT_FAILURE_REDIRECT_URL: z.url().optional(),
+  ORDER_PENDING_TTL_MINUTES: z.coerce.number().int().min(1).default(1440),
 });
 
 const parsed = envSchema.safeParse(process.env);

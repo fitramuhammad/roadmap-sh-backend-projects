@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { jwt, type JwtVariables } from "hono/jwt";
 import { env } from "../config/env";
 import {
+  cancelOrder,
   createOrder,
   getOrderById,
   getOrders,
@@ -39,6 +40,18 @@ order.post(
     const created = await createPayment(Number(payload.sub), orderId);
 
     return c.json(created, 201);
+  },
+);
+
+order.post(
+  "/:orderId/cancel",
+  zValidator("param", orderIdParamSchema),
+  async (c) => {
+    const payload = c.get("jwtPayload");
+    const { orderId } = c.req.valid("param");
+    const cancelled = await cancelOrder(Number(payload.sub), orderId);
+
+    return c.json(cancelled);
   },
 );
 

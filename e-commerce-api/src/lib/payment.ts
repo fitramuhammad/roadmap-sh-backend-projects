@@ -1,10 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { env } from "../config/env";
 import { db } from "../db/index";
-import { orderItems, orders, payments, products, users } from "../db/schema";
+import { orders, payments, users } from "../db/schema";
+import { restoreOrderStock } from "./inventory";
 import { createXenditInvoice } from "./xendit";
 
 export const xenditWebhookSchema = z.object({
@@ -18,10 +19,7 @@ export const xenditWebhookSchema = z.object({
 
 export type XenditWebhook = z.infer<typeof xenditWebhookSchema>;
 
-const paymentStatusMap: Record<
-  string,
-  "succeeded" | "failed" | "refunded"
-> = {
+const paymentStatusMap: Record<string, "succeeded" | "failed" | "refunded"> = {
   PAID: "succeeded",
   SETTLED: "succeeded",
   EXPIRED: "failed",
@@ -130,32 +128,6 @@ export const createPayment = async (userId: number, orderId: number) => {
   }
 };
 
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-const restoreStock = async (tx: Transaction, orderId: number) => {
-  const items = await tx
-    .select({
-      productId: orderItems.productId,
-      quantity: orderItems.quantity,
-    })
-    .from(orderItems)
-    .where(eq(orderItems.orderId, orderId));
-
-  for (const item of items) {
-    if (item.productId === null) {
-      continue;
-    }
-
-    await tx
-      .update(products)
-      .set({
-        stock: sql`${products.stock} + ${item.quantity}`,
-        updatedAt: new Date(),
-      })
-      .where(eq(products.id, item.productId));
-  }
-};
-
 export const handleXenditWebhook = async (payload: XenditWebhook) => {
   const nextStatus = paymentStatusMap[payload.status];
 
@@ -215,7 +187,7 @@ export const handleXenditWebhook = async (payload: XenditWebhook) => {
     }
 
     if (nextStatus === "failed" && order.status === "pending") {
-      await restoreStock(tx, order.id);
+      await restoreOrderStock(tx, order.id);
     }
 
     if (isRefund) {
@@ -223,7 +195,7 @@ export const handleXenditWebhook = async (payload: XenditWebhook) => {
         return { processed: false, reason: "Order is not paid" };
       }
 
-      await restoreStock(tx, order.id);
+      await restoreOrderStock(tx, order.id);
     }
 
     const now = new Date();

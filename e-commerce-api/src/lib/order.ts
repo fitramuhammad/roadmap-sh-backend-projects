@@ -11,6 +11,8 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../db/index";
 import { cartItems, carts, orderItems, orders, payments, products } from "../db/schema";
+import { restoreOrderStock } from "./inventory";
+import { expireXenditInvoice } from "./xendit";
 
 const orderStatusEnum = z.enum([
   "pending",
@@ -135,6 +137,113 @@ export const getOrderById = async (userId: number, orderId: number) => {
     payments: paymentRows,
   };
 };
+
+type CancelOrderOptions = {
+  orderId: number;
+  userId?: number;
+};
+
+export const cancelPendingOrder = async ({
+  orderId,
+  userId,
+}: CancelOrderOptions) => {
+  const filters: SQL[] = [eq(orders.id, orderId)];
+
+  if (userId !== undefined) {
+    filters.push(eq(orders.userId, userId));
+  }
+
+  const [order] = await db
+    .select({
+      id: orders.id,
+      status: orders.status,
+      total: orders.total,
+      currency: orders.currency,
+      paidAt: orders.paidAt,
+      createdAt: orders.createdAt,
+      updatedAt: orders.updatedAt,
+    })
+    .from(orders)
+    .where(and(...filters));
+
+  if (!order) {
+    throw new HTTPException(404, { message: "Order not found" });
+  }
+
+  if (order.status !== "pending") {
+    throw new HTTPException(409, {
+      message: `Order is ${order.status}`,
+    });
+  }
+
+  const [pendingPayment] = await db
+    .select({
+      id: payments.id,
+      providerPaymentId: payments.providerPaymentId,
+    })
+    .from(payments)
+    .where(
+      and(eq(payments.orderId, orderId), eq(payments.status, "pending")),
+    )
+    .orderBy(desc(payments.createdAt))
+    .limit(1);
+
+  if (pendingPayment?.providerPaymentId) {
+    await expireXenditInvoice(pendingPayment.providerPaymentId);
+  }
+
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({
+        id: orders.id,
+        status: orders.status,
+        total: orders.total,
+        currency: orders.currency,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
+        updatedAt: orders.updatedAt,
+      })
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.status, "pending")))
+      .for("update");
+
+    if (!locked) {
+      throw new HTTPException(409, {
+        message: "Order is no longer pending",
+      });
+    }
+
+    const now = new Date();
+
+    await tx
+      .update(payments)
+      .set({ status: "failed", updatedAt: now })
+      .where(
+        and(eq(payments.orderId, orderId), eq(payments.status, "pending")),
+      );
+
+    await restoreOrderStock(tx, orderId);
+
+    const [cancelled] = await tx
+      .update(orders)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(eq(orders.id, orderId))
+      .returning({
+        id: orders.id,
+        status: orders.status,
+        total: orders.total,
+        currency: orders.currency,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
+        updatedAt: orders.updatedAt,
+      });
+
+    return cancelled;
+  });
+};
+
+export const cancelOrder = (userId: number, orderId: number) =>
+  cancelPendingOrder({ orderId, userId });
 
 export const createOrder = async (userId: number) => {
   return db.transaction(async (tx) => {

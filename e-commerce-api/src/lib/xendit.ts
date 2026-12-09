@@ -68,3 +68,40 @@ export const createXenditInvoice = async (
 
   return (await response.json()) as XenditInvoice;
 };
+
+export const expireXenditInvoice = async (
+  invoiceId: string,
+): Promise<XenditInvoice | null> => {
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${env.XENDIT_API_URL}/invoices/${encodeURIComponent(invoiceId)}/expire!`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: getAuthorization(),
+        },
+      },
+    );
+  } catch {
+    throw new HTTPException(502, {
+      message: "Failed to reach Xendit",
+    });
+  }
+
+  if (!response.ok) {
+    const detail = await response.text();
+
+    // Xendit returns this when the invoice is already expired or paid.
+    if (detail.includes("INVOICE_NOT_FOUND_ERROR")) {
+      return null;
+    }
+
+    throw new HTTPException(502, {
+      message: `Failed to expire Xendit invoice: ${detail.slice(0, 200)}`,
+    });
+  }
+
+  return (await response.json()) as XenditInvoice;
+};

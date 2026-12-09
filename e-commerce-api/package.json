@@ -2,6 +2,7 @@
   "name": "e-commerce-api",
   "scripts": {
     "dev": "bun run --hot src/index.ts",
+    "test": "bun test",
     "cleanup-orders": "bun run src/jobs/cleanup-orders.ts"
   },
   "dependencies": {
